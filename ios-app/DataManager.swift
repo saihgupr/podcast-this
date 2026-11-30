@@ -108,6 +108,19 @@ public class DataManager: ObservableObject {
         self.signalSource = source
         #endif
 
+        // The share extension keeps its queue in its own sandbox container and pings
+        // us with a Darwin notification, so downloads start without opening the app.
+        CFNotificationCenterAddObserver(
+            CFNotificationCenterGetDarwinNotifyCenter(),
+            Unmanaged.passUnretained(self).toOpaque(),
+            { _, _, _, _, _ in
+                DispatchQueue.main.async { DataManager.shared.checkPendingShares() }
+            },
+            "com.saihgupr.podcastthis.pendingShare" as CFString,
+            nil,
+            .deliverImmediately
+        )
+
         loadActiveDownloads()
         loadSyncStatus()
         loadDaemonLogs()
@@ -1474,26 +1487,108 @@ public class DataManager: ObservableObject {
     }
 
     public func checkPendingShares() {
-        let pendingFileURL = baseDirectory.appendingPathComponent("pending_shares.json")
+        drainPendingShares(at: baseDirectory.appendingPathComponent("pending_shares.json"))
+
+        // The share extension writes into the app group container, which is the
+        // only place both processes are allowed to write.
+        if let groupDirectory = Self.appGroupDirectory {
+            drainPendingShares(at: groupDirectory.appendingPathComponent("PodcastThis/pending_shares.json"))
+        }
+    }
+
+    private static let appGroupIdentifier = "group.com.saihgupr.podcastthis"
+
+    private static var appGroupDirectory: URL? {
+        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupIdentifier)
+    }
+
+    private func drainPendingShares(at pendingFileURL: URL) {
         guard FileManager.default.fileExists(atPath: pendingFileURL.path),
               let data = try? Data(contentsOf: pendingFileURL),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let url = json["url"] as? String,
-              !url.isEmpty else {
+              let root = try? JSONSerialization.jsonObject(with: data) else {
             return
         }
-        
-        let timestamp = json["timestamp"] as? TimeInterval ?? 0
-        // Ignore stale shares older than 10 minutes
-        if timestamp > 0 && (Date().timeIntervalSince1970 - timestamp) > 600 {
+
+        // Share extensions keep a queue so several links are never overwritten;
+        // older builds wrote a single object, which is still accepted here.
+        var shares: [[String: Any]]
+        if let container = root as? [String: Any], let list = container["shares"] as? [[String: Any]] {
+            shares = list
+        } else if let single = root as? [String: Any], single["url"] is String {
+            shares = [single]
+        } else {
             try? FileManager.default.removeItem(at: pendingFileURL)
             return
         }
-        
-        // Remove file immediately to avoid double processing
-        try? FileManager.default.removeItem(at: pendingFileURL)
-        
-        handleIncomingSharedUrl(url)
+
+        var remaining: [[String: Any]] = []
+        var urlsToAdd: [String] = []
+
+        for share in shares {
+            guard let url = (share["url"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !url.isEmpty else { continue }
+
+            // The extension started a downloader that is still working on this link.
+            if let pid = share["pid"] as? Int, pid > 0 {
+                let isRunning = kill(pid_t(pid), 0) == 0 || errno == EPERM
+                if isRunning {
+                    remaining.append(share)
+                    continue
+                }
+            }
+
+            // The downloader finished while the app was closed.
+            if isShareAlreadyInLibrary(url: url) {
+                continue
+            }
+
+            urlsToAdd.append(url)
+        }
+
+        if remaining.isEmpty {
+            try? FileManager.default.removeItem(at: pendingFileURL)
+        } else if let newData = try? JSONSerialization.data(withJSONObject: ["shares": remaining], options: [.prettyPrinted]) {
+            try? newData.write(to: pendingFileURL, options: .atomic)
+        }
+
+        for url in urlsToAdd {
+            handleIncomingSharedUrl(url)
+        }
+    }
+
+    private func isShareAlreadyInLibrary(url: String) -> Bool {
+        guard let videoId = Self.videoId(from: url) else { return false }
+
+        if let stateData = try? Data(contentsOf: stateFileURL),
+           let appState = try? JSONDecoder().decode(AppState.self, from: stateData),
+           appState.playbackProgress[videoId] != nil {
+            return true
+        }
+
+        return FileManager.default.fileExists(atPath: downloadsDirectory.appendingPathComponent("\(videoId).m4a").path)
+    }
+
+    private static func videoId(from url: String) -> String? {
+        guard let components = URLComponents(string: url) else { return nil }
+
+        if let v = components.queryItems?.first(where: { $0.name == "v" })?.value,
+           !v.isEmpty {
+            return v
+        }
+
+        let path = components.path
+        for prefix in ["/shorts/", "/live/", "/embed/"] where path.hasPrefix(prefix) {
+            let id = path.dropFirst(prefix.count).components(separatedBy: "/").first ?? ""
+            return id.isEmpty ? nil : id
+        }
+
+        let host = components.host?.lowercased() ?? ""
+        if host == "youtu.be" || host == "www.youtu.be" {
+            let id = path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            return id.isEmpty ? nil : id
+        }
+
+        return nil
     }
 
     public func addDownload(url: String, isSubscribe: Bool = false, channel: String? = nil, channelUrl: String? = nil, completion: (() -> Void)? = nil) {

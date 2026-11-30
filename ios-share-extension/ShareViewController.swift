@@ -8,35 +8,32 @@ import UniformTypeIdentifiers
 class ShareViewController: UIViewController {
 
     private let accentColor = UIColor(red: 0.94, green: 0.27, blue: 0.34, alpha: 1.0)
-    
-    private lazy var containerView: UIView = {
+    private var hasStarted = false
+
+    private lazy var cardView: UIView = {
         let view = UIView()
         view.translatesAutoresizingMaskIntoConstraints = false
-        view.backgroundColor = .clear
-        return view
-    }()
-    
-    private lazy var blurView: UIVisualEffectView = {
-        let blur = UIBlurEffect(style: .systemMaterial)
-        let view = UIVisualEffectView(effect: blur)
-        view.translatesAutoresizingMaskIntoConstraints = false
+        view.backgroundColor = .secondarySystemBackground
         view.layer.cornerRadius = 20
         view.layer.cornerCurve = .continuous
-        view.clipsToBounds = true
+        view.layer.shadowColor = UIColor.black.cgColor
+        view.layer.shadowOpacity = 0.18
+        view.layer.shadowRadius = 24
+        view.layer.shadowOffset = CGSize(width: 0, height: 10)
         return view
     }()
-    
+
     private lazy var iconImageView: UIImageView = {
         let imageView = UIImageView()
         imageView.translatesAutoresizingMaskIntoConstraints = false
         imageView.contentMode = .scaleAspectFit
         imageView.tintColor = accentColor
-        
+
         let config = UIImage.SymbolConfiguration(pointSize: 44, weight: .semibold)
         imageView.image = UIImage(systemName: "arrow.down.circle.fill", withConfiguration: config)
         return imageView
     }()
-    
+
     private lazy var titleLabel: UILabel = {
         let label = UILabel()
         label.translatesAutoresizingMaskIntoConstraints = false
@@ -46,7 +43,7 @@ class ShareViewController: UIViewController {
         label.textAlignment = .center
         return label
     }()
-    
+
     private lazy var statusLabel: UILabel = {
         let label = UILabel()
         label.translatesAutoresizingMaskIntoConstraints = false
@@ -54,10 +51,10 @@ class ShareViewController: UIViewController {
         label.font = UIFont.systemFont(ofSize: 14, weight: .medium)
         label.textColor = .secondaryLabel
         label.textAlignment = .center
-        label.numberOfLines = 2
+        label.numberOfLines = 3
         return label
     }()
-    
+
     private lazy var spinner: UIActivityIndicatorView = {
         let spinner = UIActivityIndicatorView(style: .medium)
         spinner.translatesAutoresizingMaskIntoConstraints = false
@@ -70,51 +67,52 @@ class ShareViewController: UIViewController {
         super.viewDidLoad()
         setupUI()
     }
-    
+
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        // The sheet can appear more than once (rotation, re-presentation). Only
+        // process the shared item a single time so one share never downloads twice.
+        guard !hasStarted else { return }
+        hasStarted = true
         processSharedItems()
     }
 
     private func setupUI() {
-        view.backgroundColor = UIColor.black.withAlphaComponent(0.35)
-        view.addSubview(containerView)
-        containerView.addSubview(blurView)
-        
+        // No dimming backdrop: the share sheet already dims the host app, so this
+        // screen is just the single popup card.
+        view.backgroundColor = .clear
+
         let contentStack = UIStackView(arrangedSubviews: [iconImageView, titleLabel, statusLabel, spinner])
         contentStack.translatesAutoresizingMaskIntoConstraints = false
         contentStack.axis = .vertical
         contentStack.alignment = .center
         contentStack.spacing = 10
-        
-        blurView.contentView.addSubview(contentStack)
-        
+
+        view.addSubview(cardView)
+        cardView.addSubview(contentStack)
+
         NSLayoutConstraint.activate([
-            containerView.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            containerView.centerYAnchor.constraint(equalTo: view.centerYAnchor),
-            containerView.widthAnchor.constraint(equalToConstant: 240),
-            
-            blurView.topAnchor.constraint(equalTo: containerView.topAnchor),
-            blurView.leadingAnchor.constraint(equalTo: containerView.leadingAnchor),
-            blurView.trailingAnchor.constraint(equalTo: containerView.trailingAnchor),
-            blurView.bottomAnchor.constraint(equalTo: containerView.bottomAnchor),
-            
-            contentStack.topAnchor.constraint(equalTo: blurView.contentView.topAnchor, constant: 24),
-            contentStack.leadingAnchor.constraint(equalTo: blurView.contentView.leadingAnchor, constant: 20),
-            contentStack.trailingAnchor.constraint(equalTo: blurView.contentView.trailingAnchor, constant: -20),
-            contentStack.bottomAnchor.constraint(equalTo: blurView.contentView.bottomAnchor, constant: -24),
-            
+            cardView.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            cardView.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+            cardView.widthAnchor.constraint(equalToConstant: 260),
+            cardView.widthAnchor.constraint(lessThanOrEqualTo: view.widthAnchor, constant: -48),
+
+            contentStack.topAnchor.constraint(equalTo: cardView.topAnchor, constant: 24),
+            contentStack.leadingAnchor.constraint(equalTo: cardView.leadingAnchor, constant: 20),
+            contentStack.trailingAnchor.constraint(equalTo: cardView.trailingAnchor, constant: -20),
+            contentStack.bottomAnchor.constraint(equalTo: cardView.bottomAnchor, constant: -24),
+
             iconImageView.heightAnchor.constraint(equalToConstant: 48),
             iconImageView.widthAnchor.constraint(equalToConstant: 48)
         ])
-        
+
         spinner.startAnimating()
-        
-        containerView.transform = CGAffineTransform(scaleX: 0.85, y: 0.85)
-        containerView.alpha = 0
+
+        cardView.transform = CGAffineTransform(scaleX: 0.85, y: 0.85)
+        cardView.alpha = 0
         UIView.animate(withDuration: 0.25, delay: 0, usingSpringWithDamping: 0.8, initialSpringVelocity: 0, options: .curveEaseOut) {
-            self.containerView.transform = .identity
-            self.containerView.alpha = 1.0
+            self.cardView.transform = .identity
+            self.cardView.alpha = 1.0
         }
     }
 
@@ -155,7 +153,7 @@ class ShareViewController: UIViewController {
 
         provider.loadItem(forTypeIdentifier: type, options: nil) { [weak self] (item, error) in
             guard let self = self else { return }
-            
+
             if let error = error {
                 DispatchQueue.main.async {
                     self.finishWithError(error.localizedDescription)
@@ -196,163 +194,217 @@ class ShareViewController: UIViewController {
         if let url = URL(string: trimmed), let scheme = url.scheme?.lowercased(), (scheme == "http" || scheme == "https") {
             return trimmed
         }
-        
+
         // Regex / DataDetector search for URLs in shared text block
         let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
         let matches = detector?.matches(in: text, options: [], range: NSRange(location: 0, length: text.utf16.count))
-        
+
         if let firstMatch = matches?.first, let range = Range(firstMatch.range, in: text) {
             return String(text[range])
         }
-        
+
         if trimmed.hasPrefix("www.") || trimmed.hasPrefix("youtu.be/") || trimmed.hasPrefix("youtube.com/") {
             return "https://" + trimmed
         }
-        
+
         return nil
     }
 
-    // MARK: - Background add
+    // MARK: - Paths & logging
 
-    private var baseDirectoryURL: URL {
+    /// The app group container is the only place both the app and this sandboxed
+    /// extension are allowed to write, so the queue has to live there.
+    private lazy var sharedQueueDirectory: URL? = {
+        guard let group = FileManager.default
+            .containerURL(forSecurityApplicationGroupIdentifier: "group.com.saihgupr.podcastthis") else {
+            return nil
+        }
+        let directory = group.appendingPathComponent("PodcastThis")
+        return isDirectoryWritable(directory) ? directory : nil
+    }()
+
+    private lazy var baseDirectoryURL: URL = {
+        if let sharedQueueDirectory = sharedQueueDirectory {
+            return sharedQueueDirectory
+        }
+
+        let containerDirectory = FileManager.default
+            .urls(for: .applicationSupportDirectory, in: .userDomainMask)
+            .first?
+            .appendingPathComponent("PodcastThis")
+            ?? URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("PodcastThis")
+
         #if targetEnvironment(simulator)
-        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        return appSupport.appendingPathComponent("PodcastThis")
+        return containerDirectory
         #else
-        if FileManager.default.fileExists(atPath: "/var/mobile/Library/Application Support") {
-            return URL(fileURLWithPath: "/var/mobile/Library/Application Support/PodcastThis")
+        let appDirectory = URL(fileURLWithPath: "/var/mobile/Library/Application Support/PodcastThis")
+        for candidate in [appDirectory, containerDirectory] where isDirectoryWritable(candidate) {
+            return candidate
         }
-        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        return appSupport.appendingPathComponent("PodcastThis")
+        return containerDirectory
         #endif
+    }()
+
+    /// True when the queue file is somewhere the app can actually read it.
+    private var isQueueReadableByApp: Bool {
+        sharedQueueDirectory != nil
     }
 
-    private func findExecutablePath(_ name: String) -> String? {
-        if name == "python3" {
-            // Prioritize standard jailbreak system python /var/jb/usr/bin/python3
-            for fullPath in ["/var/jb/usr/bin/python3", "/var/jb/usr/local/bin/python3", "/usr/local/bin/python3", "/usr/bin/python3", "/var/jb/usr/bin/python3.11", "/var/jb/usr/bin/python3.10", "/var/jb/usr/local/bin/python3.12"] {
-                if FileManager.default.fileExists(atPath: fullPath) {
-                    return fullPath
-                }
-            }
+    private func isDirectoryWritable(_ directory: URL) -> Bool {
+        let fileManager = FileManager.default
+        do {
+            try fileManager.createDirectory(at: directory, withIntermediateDirectories: true, attributes: nil)
+            let probe = directory.appendingPathComponent(".write_probe")
+            try Data("probe".utf8).write(to: probe, options: .atomic)
+            try? fileManager.removeItem(at: probe)
+            return true
+        } catch {
+            return false
         }
-        for path in ["/var/jb/usr/local/bin/", "/var/jb/usr/bin/", "/usr/local/bin/", "/usr/bin/"] {
-            let fullPath = path + name
-            if FileManager.default.fileExists(atPath: fullPath) {
-                return fullPath
-            }
-        }
-        return nil
     }
 
-    private func savePendingShare(url: String) {
-        let baseDirURL = baseDirectoryURL
-        try? FileManager.default.createDirectory(at: baseDirURL, withIntermediateDirectories: true, attributes: nil)
+    private var pendingSharesURL: URL {
+        baseDirectoryURL.appendingPathComponent("pending_shares.json")
+    }
 
-        let fileURL = baseDirURL.appendingPathComponent("pending_shares.json")
-        let payload: [String: Any] = [
+    private func log(_ message: String) {
+        let line = "[share] \(Date().description): \(message)\n"
+        guard let data = line.data(using: .utf8) else { return }
+        let logURL = baseDirectoryURL.appendingPathComponent("share_extension.log")
+        if let handle = try? FileHandle(forWritingTo: logURL) {
+            defer { try? handle.close() }
+            _ = try? handle.seekToEnd()
+            try? handle.write(contentsOf: data)
+        } else {
+            try? data.write(to: logURL)
+        }
+    }
+
+    // MARK: - Pending share queue
+
+    private func loadPendingShares() -> [[String: Any]] {
+        guard let data = try? Data(contentsOf: pendingSharesURL),
+              let root = try? JSONSerialization.jsonObject(with: data) else {
+            return []
+        }
+        if let container = root as? [String: Any], let shares = container["shares"] as? [[String: Any]] {
+            return shares
+        }
+        if let single = root as? [String: Any], single["url"] is String {
+            return [single]
+        }
+        return []
+    }
+
+    private func writePendingShares(_ shares: [[String: Any]]) -> Bool {
+        do {
+            try FileManager.default.createDirectory(at: baseDirectoryURL, withIntermediateDirectories: true, attributes: nil)
+            let data = try JSONSerialization.data(withJSONObject: ["shares": shares], options: [.prettyPrinted])
+            let tempURL = baseDirectoryURL.appendingPathComponent("pending_shares.json.tmp")
+            try data.write(to: tempURL, options: .atomic)
+            if FileManager.default.fileExists(atPath: pendingSharesURL.path) {
+                try? FileManager.default.removeItem(at: pendingSharesURL)
+            }
+            try FileManager.default.moveItem(at: tempURL, to: pendingSharesURL)
+            _ = pendingSharesURL.path.withCString { chmod($0, 0o666) }
+            return FileManager.default.fileExists(atPath: pendingSharesURL.path)
+        } catch {
+            log("queue write failed: \(error.localizedDescription)")
+            return false
+        }
+    }
+
+    @discardableResult
+    private func enqueuePendingShare(url: String) -> Bool {
+        var shares = loadPendingShares()
+        shares.removeAll { ($0["url"] as? String) == url }
+        shares.append([
             "url": url,
-            "timestamp": Date().timeIntervalSince1970,
-            "action": "download"
-        ]
-
-        if let data = try? JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted]) {
-            try? data.write(to: fileURL)
-            let cPath = fileURL.path.cString(using: .utf8)
-            if let cPath = cPath {
-                chmod(cPath, 0o666)
-            }
-        }
+            "timestamp": Date().timeIntervalSince1970
+        ])
+        return writePendingShares(shares)
     }
 
-    /// Adds the shared link without opening the app: the downloader is spawned as a
-    /// detached process so it keeps running after the share sheet is dismissed.
+    // MARK: - Hand off to the app
+
+    /// The queue file lives in the shared container, but nothing tells the app a new
+    /// link arrived, so it gets a Darwin notification that needs no file access.
+    private func notifyAppOfPendingShare() {
+        CFNotificationCenterPostNotification(
+            CFNotificationCenterGetDarwinNotifyCenter(),
+            CFNotificationName("com.saihgupr.podcastthis.pendingShare" as CFString),
+            nil,
+            nil,
+            true
+        )
+    }
+
     private func addInBackground(url: String) {
-        statusLabel.text = "Adding in the background…"
+        statusLabel.text = "Adding…"
         spinner.startAnimating()
 
-        let launched = launchDownloaderInBackground(url: url)
+        // Only a queue in the shared app group container is readable by the app;
+        // an extension-only path would be a link the app never sees.
+        let queued = isQueueReadableByApp && enqueuePendingShare(url: url)
+        log("queued=\(queued) \(url) in \(baseDirectoryURL.path)")
+
+        if queued {
+            notifyAppOfPendingShare()
+        }
+
+        openContainingApp(sharedUrl: url, queued: queued)
+    }
+
+    /// Share extensions are not supposed to launch their app, so this is only a
+    /// shortcut for instant feedback — the queued link is downloaded either way.
+    private func openContainingApp(sharedUrl: String, queued: Bool) {
+        guard let appURL = URL(string: "podcastthis://add?url=\(urlEncoded(sharedUrl))") else {
+            finishAdded(openedApp: false, queued: queued)
+            return
+        }
+
+        var finished = false
+        func finish(opened: Bool) {
+            guard !finished else { return }
+            finished = true
+            log("open app returned \(opened)")
+            finishAdded(openedApp: opened, queued: queued)
+        }
+
+        extensionContext?.open(appURL) { opened in
+            DispatchQueue.main.async { finish(opened: opened) }
+        }
+
+        // Share extensions do not always call the completion handler.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+            finish(opened: false)
+        }
+    }
+
+    private func urlEncoded(_ value: String) -> String {
+        var allowed = CharacterSet.alphanumerics
+        allowed.insert(charactersIn: "-._~")
+        return value.addingPercentEncoding(withAllowedCharacters: allowed) ?? value
+    }
+
+    // MARK: - Result states
+
+    private func finishAdded(openedApp: Bool, queued: Bool) {
+        guard openedApp || queued else {
+            finishWithError("Couldn't add this link")
+            return
+        }
 
         spinner.stopAnimating()
         let config = UIImage.SymbolConfiguration(pointSize: 44, weight: .semibold)
 
-        if launched {
-            statusLabel.text = "Added — downloading in background"
-            iconImageView.image = UIImage(systemName: "checkmark.circle.fill", withConfiguration: config)
-            iconImageView.tintColor = .systemGreen
-        } else {
-            // Downloader unavailable (e.g. not installed yet). Queue the link so the
-            // next app launch picks it up instead of forcing the app open now.
-            savePendingShare(url: url)
-            statusLabel.text = "Added — downloads on next launch"
-            iconImageView.image = UIImage(systemName: "clock.arrow.circlepath", withConfiguration: config)
-            iconImageView.tintColor = accentColor
-        }
+        statusLabel.text = openedApp ? "Added — opening PodcastThis…" : "Added — downloading in PodcastThis"
+        iconImageView.image = UIImage(systemName: "checkmark.circle.fill", withConfiguration: config)
+        iconImageView.tintColor = .systemGreen
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + (openedApp ? 0.8 : 1.4)) { [weak self] in
             self?.extensionContext?.completeRequest(returningItems: [], completionHandler: nil)
         }
-    }
-
-    private func launchDownloaderInBackground(url: String) -> Bool {
-        guard let scriptPath = findExecutablePath("podcastthis-add") else {
-            return false
-        }
-
-        var spawnExecutable = scriptPath
-        var spawnArgs = [scriptPath, url]
-        if let pythonPath = findExecutablePath("python3") {
-            spawnExecutable = pythonPath
-            spawnArgs = [pythonPath, scriptPath, url]
-        }
-
-        var envDict = ProcessInfo.processInfo.environment
-        envDict["PATH"] = "/var/jb/usr/local/bin:/var/jb/usr/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-        envDict["HOME"] = FileManager.default.fileExists(atPath: "/var/jb/var/mobile") ? "/var/jb/var/mobile" : "/var/mobile"
-        envDict["TMPDIR"] = "/tmp"
-        envDict["PYTHONUNBUFFERED"] = "1"
-        for cert in ["/var/jb/etc/ssl/cert.pem", "/var/jb/etc/ssl/certs/cacert.pem", "/etc/ssl/cert.pem"] {
-            if FileManager.default.fileExists(atPath: cert) {
-                envDict["SSL_CERT_FILE"] = cert
-                break
-            }
-        }
-
-        var fileActions: posix_spawn_file_actions_t? = nil
-        posix_spawn_file_actions_init(&fileActions)
-        defer { posix_spawn_file_actions_destroy(&fileActions) }
-
-        // Detach stdio from the extension so the downloader never writes back into it.
-        let logPath = baseDirectoryURL.appendingPathComponent("share_extension.log").path
-        let logFD = open(logPath, O_WRONLY | O_CREAT | O_APPEND, 0o666)
-        if logFD >= 0 {
-            posix_spawn_file_actions_adddup2(&fileActions, logFD, STDOUT_FILENO)
-            posix_spawn_file_actions_adddup2(&fileActions, logFD, STDERR_FILENO)
-            posix_spawn_file_actions_addclose(&fileActions, logFD)
-        } else {
-            posix_spawn_file_actions_addopen(&fileActions, STDOUT_FILENO, "/dev/null", O_WRONLY, 0)
-            posix_spawn_file_actions_addopen(&fileActions, STDERR_FILENO, "/dev/null", O_WRONLY, 0)
-        }
-
-        var attributes: posix_spawnattr_t? = nil
-        posix_spawnattr_init(&attributes)
-        defer { posix_spawnattr_destroy(&attributes) }
-
-        // POSIX_SPAWN_SETSID: run in a new session so the download survives this
-        // extension process being torn down with the share sheet.
-        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETSID))
-
-        let cArgs = spawnArgs.map { strdup($0) } + [nil]
-        let envStrings = envDict.map { "\($0.key)=\($0.value)" }
-        let cEnv = envStrings.map { strdup($0) } + [nil]
-        defer {
-            for pointer in cArgs { free(pointer) }
-            for pointer in cEnv { free(pointer) }
-        }
-
-        var pid: pid_t = 0
-        let spawnStatus = posix_spawn(&pid, spawnExecutable, &fileActions, &attributes, cArgs, cEnv)
-        return spawnStatus == 0
     }
 
     private func finishWithError(_ message: String) {
@@ -360,9 +412,12 @@ class ShareViewController: UIViewController {
         statusLabel.text = message
         iconImageView.image = UIImage(systemName: "exclamationmark.circle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 44, weight: .semibold))
         iconImageView.tintColor = .systemRed
-        
+
+        // Close our own card quietly. Handing the error back to the host app with
+        // cancelRequest(withError:) makes iOS stack its own system alert on top of
+        // the share sheet, which is the extra popup we do not want.
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
-            self?.extensionContext?.cancelRequest(withError: NSError(domain: "PodcastThisShare", code: -1, userInfo: [NSLocalizedDescriptionKey: message]))
+            self?.extensionContext?.completeRequest(returningItems: [], completionHandler: nil)
         }
     }
 }

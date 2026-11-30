@@ -13,12 +13,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Apple Watch and Lock Screen remote actions: Skip Speaker (same as the player's purple Skip button) and Analyze Speakers (same as the episode long-press action).
 
 ### Changed
-- Share and Action extensions now add the link in the background instead of launching the app: they queue `podcastthis-add` as a detached downloader and dismiss the share sheet.
+- Share and Action extensions now add the link in the background instead of launching the app: they queue the link in the shared app group container and the app starts the download.
+- The share sheet is a single popup card; the extra dark dimming layer behind it is gone.
 
 ### Fixed
 - Radio full-player polish to match podcast player: breathing artwork with LIVE badge, blurred gradient background, LIVE/Buffering pill, centered play with balanced stop button.
 - Radio pause now holds the stream in place instead of quitting it, so play resumes where it left off.
 - Stale "Downloading (100%)" rows no longer stick forever when iOS kills a download mid-run: downloader entries carry their PID and the app drops entries whose process is gone.
+- Shared links no longer fail with "Couldn't add this link": the extension writes its queue into the shared app group container instead of the app's sandboxed directory, and several links can queue at once.
 
 ## [1.0.1] - 2026-10-29
 
