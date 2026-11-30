@@ -24,7 +24,7 @@ PodcastThis is a free, open-source iOS app that turns YouTube channels and singl
 
 ### Subscriptions and Background Downloads
 * **Channel Subscriptions**: Follow YouTube channels to automatically download new episodes as audio files.
-* **Single Video Downloads**: Paste a link directly in the app, or send it from Safari or the YouTube app via the native iOS Share Sheet.
+* **Single Video Downloads**: Paste a link directly in the app, or send it from Safari or the YouTube app via the native iOS Share Sheet, which adds the episode in the background without leaving the app you are in.
 * **Battery-Aware Background Daemon**: Runs every 2 hours via launchd (`com.saihgupr.podcastthis`). Downloads pause automatically if your battery is below 25% and unplugged.
 
 ### Speaker-Specific Skipping (WhisperX)

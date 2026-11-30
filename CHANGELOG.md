@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Dedicated live-radio player (live ICY track titles, visualizer, Jump to Live, station cycling, sleep timer, AirPlay) with live mini-player and active row indicators.
 - Apple Watch and Lock Screen remote actions: Skip Speaker (same as the player's purple Skip button) and Analyze Speakers (same as the episode long-press action).
 
+### Changed
+- Share and Action extensions now add the link in the background instead of launching the app: they queue `podcastthis-add` as a detached downloader and dismiss the share sheet.
+
 ### Fixed
 - Radio full-player polish to match podcast player: breathing artwork with LIVE badge, blurred gradient background, LIVE/Buffering pill, centered play with balanced stop button.
 - Radio pause now holds the stream in place instead of quitting it, so play resumes where it left off.

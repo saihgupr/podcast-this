@@ -54,6 +54,7 @@ class ShareViewController: UIViewController {
         label.font = UIFont.systemFont(ofSize: 14, weight: .medium)
         label.textColor = .secondaryLabel
         label.textAlignment = .center
+        label.numberOfLines = 2
         return label
     }()
     
@@ -185,7 +186,7 @@ class ShareViewController: UIViewController {
                     self.finishWithError("No valid URL found")
                     return
                 }
-                self.forwardToApp(url: validURL)
+                self.addInBackground(url: validURL)
             }
         }
     }
@@ -211,21 +212,41 @@ class ShareViewController: UIViewController {
         return nil
     }
 
-    private func savePendingShare(url: String) {
-        let baseDirPath: String
+    // MARK: - Background add
+
+    private var baseDirectoryURL: URL {
         #if targetEnvironment(simulator)
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        baseDirPath = appSupport.appendingPathComponent("PodcastThis").path
+        return appSupport.appendingPathComponent("PodcastThis")
         #else
         if FileManager.default.fileExists(atPath: "/var/mobile/Library/Application Support") {
-            baseDirPath = "/var/mobile/Library/Application Support/PodcastThis"
-        } else {
-            let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-            baseDirPath = appSupport.appendingPathComponent("PodcastThis").path
+            return URL(fileURLWithPath: "/var/mobile/Library/Application Support/PodcastThis")
         }
+        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+        return appSupport.appendingPathComponent("PodcastThis")
         #endif
+    }
 
-        let baseDirURL = URL(fileURLWithPath: baseDirPath)
+    private func findExecutablePath(_ name: String) -> String? {
+        if name == "python3" {
+            // Prioritize standard jailbreak system python /var/jb/usr/bin/python3
+            for fullPath in ["/var/jb/usr/bin/python3", "/var/jb/usr/local/bin/python3", "/usr/local/bin/python3", "/usr/bin/python3", "/var/jb/usr/bin/python3.11", "/var/jb/usr/bin/python3.10", "/var/jb/usr/local/bin/python3.12"] {
+                if FileManager.default.fileExists(atPath: fullPath) {
+                    return fullPath
+                }
+            }
+        }
+        for path in ["/var/jb/usr/local/bin/", "/var/jb/usr/bin/", "/usr/local/bin/", "/usr/bin/"] {
+            let fullPath = path + name
+            if FileManager.default.fileExists(atPath: fullPath) {
+                return fullPath
+            }
+        }
+        return nil
+    }
+
+    private func savePendingShare(url: String) {
+        let baseDirURL = baseDirectoryURL
         try? FileManager.default.createDirectory(at: baseDirURL, withIntermediateDirectories: true, attributes: nil)
 
         let fileURL = baseDirURL.appendingPathComponent("pending_shares.json")
@@ -244,144 +265,94 @@ class ShareViewController: UIViewController {
         }
     }
 
-    private func forwardToApp(url: String) {
-        statusLabel.text = "Opening PodcastThis…"
+    /// Adds the shared link without opening the app: the downloader is spawned as a
+    /// detached process so it keeps running after the share sheet is dismissed.
+    private func addInBackground(url: String) {
+        statusLabel.text = "Adding in the background…"
+        spinner.startAnimating()
+
+        let launched = launchDownloaderInBackground(url: url)
+
         spinner.stopAnimating()
-        
         let config = UIImage.SymbolConfiguration(pointSize: 44, weight: .semibold)
-        iconImageView.image = UIImage(systemName: "checkmark.circle.fill", withConfiguration: config)
-        iconImageView.tintColor = .systemGreen
-        
-        // 1. Always persist to pending_shares queue file first
-        savePendingShare(url: url)
-        
-        guard let encoded = url.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
-              let deepLinkURL = URL(string: "podcastthis://add?url=\(encoded)") else {
-            finishWithError("Failed to create link")
-            return
+
+        if launched {
+            statusLabel.text = "Added — downloading in background"
+            iconImageView.image = UIImage(systemName: "checkmark.circle.fill", withConfiguration: config)
+            iconImageView.tintColor = .systemGreen
+        } else {
+            // Downloader unavailable (e.g. not installed yet). Queue the link so the
+            // next app launch picks it up instead of forcing the app open now.
+            savePendingShare(url: url)
+            statusLabel.text = "Added — downloads on next launch"
+            iconImageView.image = UIImage(systemName: "clock.arrow.circlepath", withConfiguration: config)
+            iconImageView.tintColor = accentColor
         }
 
-        // 2. Open the main application
-        openURL(deepLinkURL) { [weak self] _ in
-            guard let self = self else { return }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                self.extensionContext?.completeRequest(returningItems: [], completionHandler: nil)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+            self?.extensionContext?.completeRequest(returningItems: [], completionHandler: nil)
+        }
+    }
+
+    private func launchDownloaderInBackground(url: String) -> Bool {
+        guard let scriptPath = findExecutablePath("podcastthis-add") else {
+            return false
+        }
+
+        var spawnExecutable = scriptPath
+        var spawnArgs = [scriptPath, url]
+        if let pythonPath = findExecutablePath("python3") {
+            spawnExecutable = pythonPath
+            spawnArgs = [pythonPath, scriptPath, url]
+        }
+
+        var envDict = ProcessInfo.processInfo.environment
+        envDict["PATH"] = "/var/jb/usr/local/bin:/var/jb/usr/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+        envDict["HOME"] = FileManager.default.fileExists(atPath: "/var/jb/var/mobile") ? "/var/jb/var/mobile" : "/var/mobile"
+        envDict["TMPDIR"] = "/tmp"
+        envDict["PYTHONUNBUFFERED"] = "1"
+        for cert in ["/var/jb/etc/ssl/cert.pem", "/var/jb/etc/ssl/certs/cacert.pem", "/etc/ssl/cert.pem"] {
+            if FileManager.default.fileExists(atPath: cert) {
+                envDict["SSL_CERT_FILE"] = cert
+                break
             }
         }
-    }
 
-    private func openURL(_ url: URL, completion: ((Bool) -> Void)? = nil) {
-        // Strategy 1: LSApplicationWorkspace (LaunchServices) - openSensitiveURL:withOptions: & openURL:
-        if openURLViaWorkspace(url) {
-            completion?(true)
-            return
-        }
+        var fileActions: posix_spawn_file_actions_t? = nil
+        posix_spawn_file_actions_init(&fileActions)
+        defer { posix_spawn_file_actions_destroy(&fileActions) }
 
-        // Strategy 2: posix_spawn uiopen tool
-        if openURLViaUIOpen(url) {
-            completion?(true)
-            return
-        }
-
-        // Strategy 3: LSApplicationWorkspace openApplicationWithBundleID
-        if openAppByBundleID("com.saihgupr.podcastthis") {
-            completion?(true)
-            return
+        // Detach stdio from the extension so the downloader never writes back into it.
+        let logPath = baseDirectoryURL.appendingPathComponent("share_extension.log").path
+        let logFD = open(logPath, O_WRONLY | O_CREAT | O_APPEND, 0o666)
+        if logFD >= 0 {
+            posix_spawn_file_actions_adddup2(&fileActions, logFD, STDOUT_FILENO)
+            posix_spawn_file_actions_adddup2(&fileActions, logFD, STDERR_FILENO)
+            posix_spawn_file_actions_addclose(&fileActions, logFD)
+        } else {
+            posix_spawn_file_actions_addopen(&fileActions, STDOUT_FILENO, "/dev/null", O_WRONLY, 0)
+            posix_spawn_file_actions_addopen(&fileActions, STDERR_FILENO, "/dev/null", O_WRONLY, 0)
         }
 
-        // Strategy 4: Fallback NSExtensionContext openURL
-        let selector = NSSelectorFromString("openURL:completionHandler:")
-        if let context = self.extensionContext, context.responds(to: selector) {
-            typealias OpenURLMethod = @convention(c) (NSObject, Selector, NSURL, ((Bool) -> Void)?) -> Void
-            let method = class_getMethodImplementation(type(of: context), selector)
-            let callable = unsafeBitCast(method, to: OpenURLMethod.self)
-            callable(context, selector, url as NSURL, completion)
-            return
+        var attributes: posix_spawnattr_t? = nil
+        posix_spawnattr_init(&attributes)
+        defer { posix_spawnattr_destroy(&attributes) }
+
+        // POSIX_SPAWN_SETSID: run in a new session so the download survives this
+        // extension process being torn down with the share sheet.
+        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETSID))
+
+        let cArgs = spawnArgs.map { strdup($0) } + [nil]
+        let envStrings = envDict.map { "\($0.key)=\($0.value)" }
+        let cEnv = envStrings.map { strdup($0) } + [nil]
+        defer {
+            for pointer in cArgs { free(pointer) }
+            for pointer in cEnv { free(pointer) }
         }
 
-        // Strategy 5: Responder chain search for UIApplication
-        var responder: UIResponder? = self
-        while responder != nil {
-            if let application = responder as? UIApplication {
-                application.open(url, options: [:], completionHandler: completion)
-                return
-            }
-            responder = responder?.next
-        }
-
-        completion?(false)
-    }
-
-    @discardableResult
-    private func openURLViaWorkspace(_ url: URL) -> Bool {
-        guard let workspaceClass = NSClassFromString("LSApplicationWorkspace") as? NSObject.Type else {
-            return false
-        }
-        let defaultWorkspaceSelector = NSSelectorFromString("defaultWorkspace")
-        guard workspaceClass.responds(to: defaultWorkspaceSelector),
-              let workspace = workspaceClass.perform(defaultWorkspaceSelector)?.takeUnretainedValue() else {
-            return false
-        }
-        
-        let sensitiveSelector = NSSelectorFromString("openSensitiveURL:withOptions:")
-        if workspace.responds(to: sensitiveSelector) {
-            let method = class_getMethodImplementation(type(of: workspace), sensitiveSelector)
-            typealias SensitiveFunc = @convention(c) (AnyObject, Selector, NSURL, NSDictionary?) -> Bool
-            let function = unsafeBitCast(method, to: SensitiveFunc.self)
-            let success = function(workspace, sensitiveSelector, url as NSURL, nil)
-            if success { return true }
-        }
-        
-        let openSelector = NSSelectorFromString("openURL:")
-        if workspace.responds(to: openSelector) {
-            let method = class_getMethodImplementation(type(of: workspace), openSelector)
-            typealias OpenFunc = @convention(c) (AnyObject, Selector, NSURL) -> Bool
-            let function = unsafeBitCast(method, to: OpenFunc.self)
-            let success = function(workspace, openSelector, url as NSURL)
-            if success { return true }
-        }
-        
-        return false
-    }
-
-    @discardableResult
-    private func openURLViaUIOpen(_ url: URL) -> Bool {
-        let candidates = ["/var/jb/usr/bin/uiopen", "/usr/bin/uiopen", "/var/jb/usr/local/bin/uiopen"]
-        guard let binary = candidates.first(where: { FileManager.default.fileExists(atPath: $0) }) else {
-            return false
-        }
         var pid: pid_t = 0
-        let args = [binary, url.absoluteString]
-        let cArgs = args.map { strdup($0) } + [nil]
-        defer { for ptr in cArgs { if let p = ptr { free(p) } } }
-        
-        let spawnStatus = posix_spawn(&pid, binary, nil, nil, cArgs, nil)
-        if spawnStatus == 0 {
-            var exitStatus: Int32 = 0
-            waitpid(pid, &exitStatus, 0)
-            return exitStatus == 0
-        }
-        return false
-    }
-
-    @discardableResult
-    private func openAppByBundleID(_ bundleID: String) -> Bool {
-        guard let workspaceClass = NSClassFromString("LSApplicationWorkspace") as? NSObject.Type else {
-            return false
-        }
-        let defaultWorkspaceSelector = NSSelectorFromString("defaultWorkspace")
-        guard workspaceClass.responds(to: defaultWorkspaceSelector),
-              let workspace = workspaceClass.perform(defaultWorkspaceSelector)?.takeUnretainedValue() else {
-            return false
-        }
-        let openAppSelector = NSSelectorFromString("openApplicationWithBundleID:")
-        if workspace.responds(to: openAppSelector) {
-            let method = class_getMethodImplementation(type(of: workspace), openAppSelector)
-            typealias OpenAppFunc = @convention(c) (AnyObject, Selector, NSString) -> Bool
-            let function = unsafeBitCast(method, to: OpenAppFunc.self)
-            return function(workspace, openAppSelector, bundleID as NSString)
-        }
-        return false
+        let spawnStatus = posix_spawn(&pid, spawnExecutable, &fileActions, &attributes, cArgs, cEnv)
+        return spawnStatus == 0
     }
 
     private func finishWithError(_ message: String) {
@@ -395,4 +366,3 @@ class ShareViewController: UIViewController {
         }
     }
 }
-
