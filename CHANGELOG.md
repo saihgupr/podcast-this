@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The full player now places artwork beside the controls in landscape, so the transport and secondary buttons stay on screen instead of running off the bottom edge.
 - Control Center and Lock Screen now show episode artwork, using the same sidecar-then-embedded lookup as the in-app player.
 - Live radio now shows the same gradient waveform artwork in the system Now Playing card as the in-app player.
+- Now Playing artwork now reaches the system as image data instead of metadata with an empty payload: the advertised artwork size is the real image size and every rendition is drawn at the size the system asks for, so the compact tile, expanded player, Lock Screen and CarPlay draw the cover instead of an empty square. Episodes without art use the player's default tile.
+- The app now ships the full set of small app icon sizes and registers them in its bundle, so system views that draw the playing app's icon (like Control Center's media controls) can find the PodcastThis icon.
 - Radio full-player polish to match podcast player: breathing artwork with LIVE badge, blurred gradient background, LIVE/Buffering pill, centered play with balanced stop button.
 - Radio pause now holds the stream in place instead of quitting it, so play resumes where it left off.
 - Stale "Downloading (100%)" rows no longer stick forever when iOS kills a download mid-run: downloader entries carry their PID and the app drops entries whose process is gone.

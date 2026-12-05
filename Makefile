@@ -26,8 +26,13 @@ PodcastThis_FILES = ios-app/PodcastThisApp.swift \
                     ios-app/ChannelBrowserView.swift
 
 PodcastThis_FRAMEWORKS = UIKit AVFoundation MediaPlayer Combine
-PodcastThis_CODESIGN_FLAGS = -Sentitlements.plist
-PodcastThis_RESOURCE_FILES = ios-app/Info.plist ios-app/Icon.png ios-app/Icon@2x.png ios-app/Icon@3x.png
+PodcastThis_CODESIGN_FLAGS = -Sentitlements.plist -Icom.saihgupr.podcastthis
+PodcastThis_RESOURCE_FILES = ios-app/Info.plist ios-app/Icon.png ios-app/Icon@2x.png ios-app/Icon@3x.png \
+                            ios-app/AppIcon20x20.png ios-app/AppIcon20x20@2x.png ios-app/AppIcon20x20@3x.png \
+                            ios-app/AppIcon29x29.png ios-app/AppIcon29x29@2x.png ios-app/AppIcon29x29@3x.png \
+                            ios-app/AppIcon40x40.png ios-app/AppIcon40x40@2x.png ios-app/AppIcon40x40@3x.png \
+                            ios-app/AppIcon60x60@2x.png ios-app/AppIcon60x60@3x.png \
+                            ios-app/AppIcon76x76.png ios-app/AppIcon76x76@2x.png ios-app/AppIcon83.5x83.5@2x.png
 
 include $(THEOS_MAKE_PATH)/application.mk
 

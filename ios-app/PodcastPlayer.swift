@@ -778,15 +778,25 @@ public class PodcastPlayer: NSObject, ObservableObject {
         nowPlayingInfo[MPMediaItemPropertyPlaybackDuration] = episode.duration
         nowPlayingInfo[MPNowPlayingInfoPropertyElapsedPlaybackTime] = currentTime
         nowPlayingInfo[MPNowPlayingInfoPropertyPlaybackRate] = playbackRate
+        nowPlayingInfo[MPNowPlayingInfoPropertyMediaType] = MPNowPlayingInfoMediaType.audio.rawValue
         
         // Use the same artwork the in-app player shows: the sidecar image first,
         // then embedded or cover art. Embedded-only lookups can come back empty
         // for some files, which leaves Control Center without artwork.
+        let session = AVAudioSession.sharedInstance()
+        NowPlayingArtwork.log("setup thread=\(Thread.isMainThread) title=\(episode.title) category=\(session.category.rawValue) options=\(session.categoryOptions.rawValue) active=\(session.isOtherAudioPlaying)")
         if let image = dataManager.artworkImage(for: episode) {
-            nowPlayingInfo[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+            NowPlayingArtwork.log("artwork found \(Int(image.size.width))x\(Int(image.size.height)) scale=\(image.scale)")
+            nowPlayingInfo[MPMediaItemPropertyArtwork] = NowPlayingArtwork.make(from: image)
+        } else {
+            NowPlayingArtwork.log("artwork not found, using placeholder tile")
+            // Match the in-app player's default tile instead of an empty square.
+            nowPlayingInfo[MPMediaItemPropertyArtwork] = NowPlayingArtwork.placeholderTile()
         }
         
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nowPlayingInfo
+        let readback = MPNowPlayingInfoCenter.default().nowPlayingInfo
+        NowPlayingArtwork.log("wrote keys=\(nowPlayingInfo.keys.count) readbackArtwork=\(readback?[MPMediaItemPropertyArtwork] != nil)")
     }
     
     private var lastNowPlayingUpdateTime: Double = 0.0
@@ -1666,5 +1676,111 @@ public class PodcastPlayer: NSObject, ObservableObject {
         samplingLastTime = nil
         pause()
         updateSkipBoundaryObservers()
+    }
+}
+
+// MARK: - System Now Playing artwork
+
+/// Builds the artwork handed to Control Center, the Lock Screen and CarPlay.
+/// iOS calls the handler for each surface at that surface's own size, and a
+/// small tile can come up blank when the handler always returns the full-size
+/// bitmap, so return a square rendition at the requested size.
+enum NowPlayingArtwork {
+    static func make(from image: UIImage, maxSide: CGFloat = 1024) -> MPMediaItemArtwork {
+        let master = square(image, maxSide: maxSide)
+        log("artwork master=\(Int(master.size.width))x\(Int(master.size.height)) scale=\(master.scale)")
+        // Advertise exactly the size we can supply: MediaRemote picks a request
+        // size from these bounds. The handler also has to answer at the size it
+        // is asked for, so render every rendition instead of handing back the
+        // master. Advertising more than we held left the system with artwork
+        // dimensions but no image data, so every surface drew an empty square.
+        let coverBounds = master.size
+        return MPMediaItemArtwork(boundsSize: coverBounds) { requested in
+            log("artwork request=\(Int(requested.width))x\(Int(requested.height))")
+            let side = max(requested.width, requested.height)
+            guard side > 1 else { return master }
+            let output = resized(master, to: CGSize(width: side, height: side))
+            log("artwork return=\(Int(output.size.width))x\(Int(output.size.height)) scale=\(output.scale)")
+            return output
+        }
+    }
+
+    /// Temporary diagnostic logger for the system Now Playing artwork.
+    static func log(_ message: String) {
+        let path = "/var/mobile/Library/Application Support/PodcastThis/nowplaying_debug.log"
+        let line = "\(Date().timeIntervalSince1970) \(message)\n"
+        guard let data = line.data(using: .utf8) else { return }
+        if let handle = FileHandle(forWritingAtPath: path) {
+            handle.seekToEndOfFile()
+            handle.write(data)
+            try? handle.close()
+        } else {
+            try? data.write(to: URL(fileURLWithPath: path))
+        }
+    }
+
+    /// The coral-to-purple waveform tile the player shows without album art.
+    static func placeholderTile() -> MPMediaItemArtwork {
+        let size = CGSize(width: 600, height: 600)
+        let format = UIGraphicsImageRendererFormat.default()
+        format.opaque = true
+        format.scale = 1
+        let image = UIGraphicsImageRenderer(size: size, format: format).image { context in
+            let rect = CGRect(origin: .zero, size: size)
+            UIColor(red: 0.94, green: 0.27, blue: 0.34, alpha: 1.0).setFill()
+            context.fill(rect)
+
+            let colors = [
+                UIColor(red: 0.94, green: 0.27, blue: 0.34, alpha: 1.0).cgColor,
+                UIColor(red: 0.75, green: 0.12, blue: 0.55, alpha: 1.0).cgColor
+            ] as CFArray
+            if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0.0, 1.0]) {
+                context.cgContext.drawLinearGradient(
+                    gradient,
+                    start: .zero,
+                    end: CGPoint(x: rect.width, y: rect.height),
+                    options: []
+                )
+            }
+
+            let config = UIImage.SymbolConfiguration(pointSize: size.width * 0.28, weight: .ultraLight)
+            if let glyph = UIImage(systemName: "waveform", withConfiguration: config)?
+                .withTintColor(UIColor.white.withAlphaComponent(0.8), renderingMode: .alwaysOriginal) {
+                glyph.draw(at: CGPoint(
+                    x: (size.width - glyph.size.width) / 2,
+                    y: (size.height - glyph.size.height) / 2
+                ))
+            }
+        }
+        return make(from: image)
+    }
+
+    private static func square(_ image: UIImage, maxSide: CGFloat) -> UIImage {
+        let side = min(min(image.size.width, image.size.height), maxSide)
+        guard side > 0 else { return image }
+        let scale = side / min(image.size.width, image.size.height)
+        let drawn = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+        // Render at 1x so the bitmap is exactly the size the system asked for;
+        // a 3x bitmap overflows small Now Playing surfaces.
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = 1
+        format.opaque = true
+        return UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format).image { _ in
+            image.draw(in: CGRect(
+                x: (side - drawn.width) / 2,
+                y: (side - drawn.height) / 2,
+                width: drawn.width,
+                height: drawn.height
+            ))
+        }
+    }
+
+    private static func resized(_ image: UIImage, to size: CGSize) -> UIImage {
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = 1
+        format.opaque = true
+        return UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            image.draw(in: CGRect(origin: .zero, size: size))
+        }
     }
 }

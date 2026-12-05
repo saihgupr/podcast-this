@@ -37,7 +37,7 @@ class RadioPlayer: NSObject, ObservableObject {
 
     // Square artwork for the system Now Playing card. Matches the gradient
     // waveform tile the player shows when an item has no album art.
-    private lazy var stationArtwork: MPMediaItemArtwork? = RadioPlayer.makeStationArtwork()
+    private lazy var stationArtwork: MPMediaItemArtwork? = NowPlayingArtwork.placeholderTile()
 
     // Timers.
     private var listeningTimer: Timer?
@@ -470,42 +470,6 @@ class RadioPlayer: NSObject, ObservableObject {
             nowPlayingInfo[MPMediaItemPropertyArtwork] = artwork
         }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nowPlayingInfo
-    }
-
-    /// Renders the coral-to-purple tile with the waveform glyph that the player
-    /// shows for items without album art, for Control Center / Lock Screen / CarPlay.
-    private static func makeStationArtwork() -> MPMediaItemArtwork? {
-        let size = CGSize(width: 600, height: 600)
-        let format = UIGraphicsImageRendererFormat.default()
-        format.opaque = true
-        let image = UIGraphicsImageRenderer(size: size, format: format).image { context in
-            let rect = CGRect(origin: .zero, size: size)
-            UIColor(red: 0.94, green: 0.27, blue: 0.34, alpha: 1.0).setFill()
-            context.fill(rect)
-
-            let colors = [
-                UIColor(red: 0.94, green: 0.27, blue: 0.34, alpha: 1.0).cgColor,
-                UIColor(red: 0.75, green: 0.12, blue: 0.55, alpha: 1.0).cgColor
-            ] as CFArray
-            if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0.0, 1.0]) {
-                context.cgContext.drawLinearGradient(
-                    gradient,
-                    start: .zero,
-                    end: CGPoint(x: rect.width, y: rect.height),
-                    options: []
-                )
-            }
-
-            let config = UIImage.SymbolConfiguration(pointSize: size.width * 0.28, weight: .ultraLight)
-            if let glyph = UIImage(systemName: "waveform", withConfiguration: config)?
-                .withTintColor(UIColor.white.withAlphaComponent(0.8), renderingMode: .alwaysOriginal) {
-                glyph.draw(at: CGPoint(
-                    x: (size.width - glyph.size.width) / 2,
-                    y: (size.height - glyph.size.height) / 2
-                ))
-            }
-        }
-        return MPMediaItemArtwork(boundsSize: size) { _ in image }
     }
 
     private func updateNowPlayingPlaybackInfo(force: Bool = false) {
