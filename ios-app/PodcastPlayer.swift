@@ -266,7 +266,7 @@ public class PodcastPlayer: NSObject, ObservableObject {
                 } else {
                     self.isPlaying = false
                 }
-                self.setupNowPlayingInfo(for: freshEpisode, fileURL: fileURL)
+                self.setupNowPlayingInfo(for: freshEpisode)
             }
         } else {
             if resolvedStart > 0 && resolvedStart < (freshEpisode.duration - 5) {
@@ -280,7 +280,7 @@ public class PodcastPlayer: NSObject, ObservableObject {
                     } else {
                         self.isPlaying = false
                     }
-                    self.setupNowPlayingInfo(for: freshEpisode, fileURL: fileURL)
+                    self.setupNowPlayingInfo(for: freshEpisode)
                 }
             } else {
                 if autoPlay {
@@ -290,7 +290,7 @@ public class PodcastPlayer: NSObject, ObservableObject {
                 } else {
                     isPlaying = false
                 }
-                setupNowPlayingInfo(for: freshEpisode, fileURL: fileURL)
+                setupNowPlayingInfo(for: freshEpisode)
             }
         }
     }
@@ -769,7 +769,7 @@ public class PodcastPlayer: NSObject, ObservableObject {
         commandCenter.dislikeCommand.isEnabled = false
     }
     
-    private func setupNowPlayingInfo(for episode: PodcastEpisode, fileURL: URL) {
+    private func setupNowPlayingInfo(for episode: PodcastEpisode) {
         var nowPlayingInfo = [String: Any]()
         
         nowPlayingInfo[MPMediaItemPropertyTitle] = episode.title
@@ -779,14 +779,11 @@ public class PodcastPlayer: NSObject, ObservableObject {
         nowPlayingInfo[MPNowPlayingInfoPropertyElapsedPlaybackTime] = currentTime
         nowPlayingInfo[MPNowPlayingInfoPropertyPlaybackRate] = playbackRate
         
-        // Extract embedded artwork from audio file
-        let asset = AVAsset(url: fileURL)
-        if let artworkItem = AVMetadataItem.metadataItems(from: asset.commonMetadata, withKey: AVMetadataKey.commonKeyArtwork, keySpace: AVMetadataKeySpace.common).first,
-           let artworkData = artworkItem.value as? Data,
-           let image = UIImage(data: artworkData) {
-            
-            let mediaArtwork = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
-            nowPlayingInfo[MPMediaItemPropertyArtwork] = mediaArtwork
+        // Use the same artwork the in-app player shows: the sidecar image first,
+        // then embedded or cover art. Embedded-only lookups can come back empty
+        // for some files, which leaves Control Center without artwork.
+        if let image = dataManager.artworkImage(for: episode) {
+            nowPlayingInfo[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
         }
         
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nowPlayingInfo

@@ -11,12 +11,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Radio tab with live streaming (ABC Jazz + Classical NEPM presets, custom station add/edit/delete, background + lock screen playback).
 - Dedicated live-radio player (live ICY track titles, visualizer, Jump to Live, station cycling, sleep timer, AirPlay) with live mini-player and active row indicators.
 - Apple Watch and Lock Screen remote actions: Skip Speaker (same as the player's purple Skip button) and Analyze Speakers (same as the episode long-press action).
+- Finished speaker analyses are pushed from the computer service to the phone's `PendingDiarization` inbox and imported on launch or foreground, so a result is ready even if the completion alert was missed.
 
 ### Changed
 - Share and Action extensions now add the link in the background instead of launching the app: they queue the link in the shared app group container and the app starts the download.
 - The share sheet is a single popup card; the extra dark dimming layer behind it is gone.
 
 ### Fixed
+- Control Center and Lock Screen now show episode artwork, using the same sidecar-then-embedded lookup as the in-app player.
+- Live radio now shows the same gradient waveform artwork in the system Now Playing card as the in-app player.
 - Radio full-player polish to match podcast player: breathing artwork with LIVE badge, blurred gradient background, LIVE/Buffering pill, centered play with balanced stop button.
 - Radio pause now holds the stream in place instead of quitting it, so play resumes where it left off.
 - Stale "Downloading (100%)" rows no longer stick forever when iOS kills a download mid-run: downloader entries carry their PID and the app drops entries whose process is gone.

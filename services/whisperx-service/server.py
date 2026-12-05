@@ -758,12 +758,63 @@ def notify_mac_diarization_complete(video_id: str, speaker_count: int, title: Op
     except Exception as e:
         logger.warning(f"[{video_id}] Could not post macOS notification: {e}")
 
-def notify_device_diarization_complete(video_id: str, speaker_count: int, title: Optional[str] = None, duration_sec: Optional[float] = None):
+def push_result_to_device(video_id: str, result: dict) -> bool:
+    """Copy the finished diarization JSON into the app's PendingDiarization inbox on the iPhone.
+
+    The app imports this file the next time it opens or comes to the foreground, so a finished
+    analysis is already on the device even if the completion alert is missed.
+    """
+    import subprocess
+
+    device_pass = os.environ.get("DEVICE_PASS", "")
+    if not device_pass:
+        logger.warning(f"[{video_id}] DEVICE_PASS not set, skipping result push to iPhone")
+        return False
+
+    host = os.environ.get("DEVICE_HOST", "iphone.local")
+    remote_dir = "/var/mobile/Library/Application Support/PodcastThis/PendingDiarization"
+    remote_tmp = f"{remote_dir}/.{video_id}.json.tmp"
+    remote_path = f"{remote_dir}/{video_id}.json"
+    payload = json.dumps(result).encode("utf-8")
+    remote_cmd = (
+        f"mkdir -p '{remote_dir}' && "
+        f"cat > '{remote_tmp}' && "
+        f"mv -f '{remote_tmp}' '{remote_path}'"
+    )
+
+    try:
+        res = subprocess.run(
+            [
+                "sshpass", "-p", device_pass,
+                "ssh", "-o", "StrictHostKeyChecking=no",
+                "-o", "UserKnownHostsFile=/dev/null",
+                "-o", "ConnectTimeout=4",
+                f"mobile@{host}",
+                remote_cmd
+            ],
+            input=payload,
+            capture_output=True,
+            timeout=30
+        )
+        if res.returncode == 0:
+            logger.info(f"[{video_id}] Pushed {len(payload)} bytes of diarization JSON to {host}")
+            return True
+        stderr = res.stderr.decode("utf-8", errors="ignore").strip()
+        logger.warning(f"[{video_id}] Could not push result to {host}: {stderr}")
+    except Exception as e:
+        logger.warning(f"[{video_id}] Could not push result to {host}: {e}")
+    return False
+
+def notify_device_diarization_complete(video_id: str, speaker_count: int, title: Optional[str] = None, duration_sec: Optional[float] = None, result: Optional[dict] = None):
     """Trigger native macOS notification and remote iPhone HUD toast via SSH."""
     import subprocess
 
     # 1. Native macOS Notification Center banner with sound
     notify_mac_diarization_complete(video_id, speaker_count, title=title, duration_sec=duration_sec)
+
+    # 1b. Push the JSON to the phone first, so it is waiting in the app's inbox before the app opens
+    if result is not None:
+        push_result_to_device(video_id, result)
 
     # 2. Remote iPhone alerts (RemoteCompanion HUD Toast + uiopen sync + uialert fallback)
     time_str = f" in {_format_duration(duration_sec)}" if duration_sec is not None and duration_sec > 0 else ""
@@ -1245,7 +1296,7 @@ def run_diarization_job(video_id: str, temp_audio_path: str, temp_dir: str, titl
             elapsed_sec = time.time() - ACTIVE_JOBS[video_id]["start_time"]
 
         # Remotely trigger completion notification on the iPhone via SSH
-        notify_device_diarization_complete(video_id, len(speakers), title=title, duration_sec=elapsed_sec)
+        notify_device_diarization_complete(video_id, len(speakers), title=title, duration_sec=elapsed_sec, result=response.model_dump())
 
     except Exception as e:
         logger.error(f"[{video_id}] Diarization error: {e}", exc_info=True)

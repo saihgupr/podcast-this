@@ -42,6 +42,7 @@ public class DataManager: ObservableObject {
     public let baseDirectory: URL
     public let downloadsDirectory: URL
     public let stateFileURL: URL
+    public let pendingDiarizationDirectory: URL
 
     public static let shared = DataManager()
 
@@ -60,6 +61,7 @@ public class DataManager: ObservableObject {
 
         downloadsDirectory = baseDirectory.appendingPathComponent("downloads")
         stateFileURL = baseDirectory.appendingPathComponent("state.json")
+        pendingDiarizationDirectory = baseDirectory.appendingPathComponent("PendingDiarization")
 
         createDirectoriesIfNeeded()
         loadData()
@@ -75,6 +77,7 @@ public class DataManager: ObservableObject {
             self?.loadDaemonLogs()
             self?.evaluateProgressTimer()
             self?.checkPendingShares()
+            self?.importPendingDiarizations()
         }
 
         NotificationCenter.default.addObserver(
@@ -126,11 +129,13 @@ public class DataManager: ObservableObject {
         loadDaemonLogs()
         evaluateProgressTimer()
         checkPendingShares()
+        importPendingDiarizations()
     }
 
     private func createDirectoriesIfNeeded() {
         do {
             try FileManager.default.createDirectory(at: downloadsDirectory, withIntermediateDirectories: true, attributes: nil)
+            try FileManager.default.createDirectory(at: pendingDiarizationDirectory, withIntermediateDirectories: true, attributes: nil)
             if !FileManager.default.fileExists(atPath: stateFileURL.path) {
                 let initialState = AppState(subscriptions: [], playbackProgress: [:])
                 let data = try JSONEncoder().encode(initialState)
@@ -2007,6 +2012,29 @@ public class DataManager: ObservableObject {
     }
 
     // MARK: - Speaker Diarization Management
+
+    /// Imports diarization JSON files the computer service pushes when an analysis finishes.
+    /// Results therefore land on the device without the app having to poll or be open.
+    public func importPendingDiarizations() {
+        let directory = pendingDiarizationDirectory
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            guard let self = self else { return }
+            let fm = FileManager.default
+            guard let files = try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) else { return }
+
+            for file in files where file.pathExtension.lowercased() == "json" {
+                guard let data = try? Data(contentsOf: file),
+                      let diarization = try? JSONDecoder().decode(SpeakerDiarizationData.self, from: data) else {
+                    print("[-] DataManager: Skipping unreadable pending diarization \(file.lastPathComponent)")
+                    continue
+                }
+                let videoId = diarization.videoId ?? file.deletingPathExtension().lastPathComponent
+                self.saveSpeakerDiarization(videoId: videoId, data: diarization)
+                try? fm.removeItem(at: file)
+                print("[+] DataManager: Imported pushed diarization for \(videoId)")
+            }
+        }
+    }
 
     public func saveSpeakerDiarization(videoId: String, data diarizationData: SpeakerDiarizationData) {
         if var ep = PodcastPlayer.shared.currentEpisode, ep.videoId == videoId {

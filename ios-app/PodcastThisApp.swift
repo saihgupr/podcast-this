@@ -10,6 +10,7 @@ struct PodcastThisApp: App {
                     if url.host == "diarization-done",
                        let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
                        let videoId = components.queryItems?.first(where: { $0.name == "video_id" })?.value {
+                        DataManager.shared.importPendingDiarizations()
                         DataManager.shared.fetchDiarizationStatus(videoId: videoId) { _, _ in }
                     }
                 }
