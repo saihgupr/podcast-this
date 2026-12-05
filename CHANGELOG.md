@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The share sheet is a single popup card; the extra dark dimming layer behind it is gone.
 
 ### Fixed
+- The full player now places artwork beside the controls in landscape, so the transport and secondary buttons stay on screen instead of running off the bottom edge.
 - Control Center and Lock Screen now show episode artwork, using the same sidecar-then-embedded lookup as the in-app player.
 - Live radio now shows the same gradient waveform artwork in the system Now Playing card as the in-app player.
 - Radio full-player polish to match podcast player: breathing artwork with LIVE badge, blurred gradient background, LIVE/Buffering pill, centered play with balanced stop button.

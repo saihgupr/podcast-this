@@ -73,12 +73,18 @@ struct FullPlayerView: View {
     var body: some View {
         GeometryReader { geo in
             let isCompactPortrait = geo.size.height > geo.size.width && geo.size.width < 500
+            let isLandscape = geo.size.width > geo.size.height
             let contentWidth = min(geo.size.width, 500)
             let scrubWidth = max(200, contentWidth - 56)
             let maxArtWidth = max(140, contentWidth - 88)
             let artSize = isCompactPortrait
                 ? min(maxArtWidth, geo.size.height * 0.42)
                 : min(maxArtWidth, max(150, geo.size.height * 0.35))
+            // Landscape puts the artwork beside the info and controls, so the
+            // buttons stay on screen instead of running off the bottom edge.
+            let landscapeArtSize = min(max(140, geo.size.width * 0.30), max(150, geo.size.height * 0.55))
+            let landscapeColumnWidth = min(500, max(280, geo.size.width - landscapeArtSize - 100))
+            let landscapeScrubWidth = max(200, landscapeColumnWidth - 56)
 
             ZStack {
                 // === Blurred Background — fills current sheet or screen ===
@@ -92,58 +98,27 @@ struct FullPlayerView: View {
                         .onTapGesture { dismiss() }
 
                     ScrollView(showsIndicators: false) {
-                        VStack(spacing: 0) {
-                            artworkCard(artSize: artSize)
-                                .padding(.top, isCompactPortrait ? 24 : 14)
-                                .padding(.bottom, isCompactPortrait ? 28 : 20)
+                        if isLandscape {
+                            HStack(alignment: .center, spacing: 32) {
+                                artworkCard(artSize: landscapeArtSize)
 
-                            Group {
-                                if isRadio {
-                                    radioInfo
-                                } else {
-                                    episodeInfo
-                                }
+                                detailColumn(scrubWidth: landscapeScrubWidth, isCompactPortrait: false, isCompactLandscape: true)
+                                    .frame(width: landscapeColumnWidth)
                             }
-                            .padding(.bottom, (!isRadio && currentSpeakerDiarization?.speakers.isEmpty == false) ? 14 : (isCompactPortrait ? 24 : 18))
-
-                            if !isRadio, let diarization = currentSpeakerDiarization, !diarization.speakers.isEmpty {
-                                activeSpeakerBar(diarization: diarization, scrubWidth: scrubWidth)
-                                    .padding(.bottom, showDebugHUD ? 10 : (isCompactPortrait ? 20 : 16))
-
-                                if showDebugHUD {
-                                    playbackDebugHUD(diarization: diarization, scrubWidth: scrubWidth)
-                                        .padding(.bottom, 20)
-                                        .transition(.opacity.combined(with: .move(edge: .top)))
-                                }
-                            }
-
-                            if !isRadio {
-                                scrubBar(scrubWidth: scrubWidth)
+                            .padding(.horizontal, 28)
+                            .frame(maxWidth: .infinity, minHeight: geo.size.height - 45)
+                        } else {
+                            VStack(spacing: 0) {
+                                artworkCard(artSize: artSize)
+                                    .padding(.top, isCompactPortrait ? 24 : 14)
                                     .padding(.bottom, isCompactPortrait ? 28 : 20)
-                            }
 
-                            Group {
-                                if isRadio {
-                                    radioControls
-                                } else {
-                                    mainControls
-                                }
+                                detailColumn(scrubWidth: scrubWidth, isCompactPortrait: isCompactPortrait, isCompactLandscape: false)
                             }
-                            .padding(.bottom, isCompactPortrait ? 20 : 16)
-
-                            if !isRadio {
-                                secondaryControls
-                                    .padding(.bottom, DataManager.shared.settings.enableBalanceSlider ? 24 : 36)
-                            }
-
-                            if !isRadio, DataManager.shared.settings.enableBalanceSlider {
-                                panBar(scrubWidth: scrubWidth)
-                                    .padding(.bottom, 36)
-                            }
+                            .padding(.horizontal, 28)
+                            .frame(width: contentWidth)
+                            .frame(maxWidth: .infinity)
                         }
-                        .padding(.horizontal, 28)
-                        .frame(width: contentWidth)
-                        .frame(maxWidth: .infinity)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -165,6 +140,59 @@ struct FullPlayerView: View {
         .sheet(isPresented: $showSegmentInspector) {
             if let ep = player.currentEpisode, let diarization = currentSpeakerDiarization {
                 SegmentInspectorSheet(diarization: diarization, episode: ep, isPresented: $showSegmentInspector)
+            }
+        }
+    }
+
+    // MARK: - Detail Column
+
+    @ViewBuilder
+    private func detailColumn(scrubWidth: CGFloat, isCompactPortrait: Bool, isCompactLandscape: Bool) -> some View {
+        VStack(spacing: 0) {
+            Group {
+                if isRadio {
+                    radioInfo
+                } else {
+                    episodeInfo
+                }
+            }
+            .padding(.bottom, (!isRadio && currentSpeakerDiarization?.speakers.isEmpty == false)
+                ? (isCompactLandscape ? 10 : 14)
+                : (isCompactLandscape ? 14 : (isCompactPortrait ? 24 : 18)))
+
+            if !isRadio, let diarization = currentSpeakerDiarization, !diarization.speakers.isEmpty {
+                activeSpeakerBar(diarization: diarization, scrubWidth: scrubWidth)
+                    .padding(.bottom, showDebugHUD ? 10 : (isCompactLandscape ? 10 : (isCompactPortrait ? 20 : 16)))
+
+                if showDebugHUD {
+                    playbackDebugHUD(diarization: diarization, scrubWidth: scrubWidth)
+                        .padding(.bottom, isCompactLandscape ? 10 : 20)
+                        .transition(.opacity.combined(with: .move(edge: .top)))
+                }
+            }
+
+            if !isRadio {
+                scrubBar(scrubWidth: scrubWidth)
+                    .padding(.bottom, isCompactLandscape ? 12 : (isCompactPortrait ? 28 : 20))
+            }
+
+            Group {
+                if isRadio {
+                    radioControls
+                } else {
+                    mainControls
+                }
+            }
+            .padding(.bottom, isCompactLandscape ? 10 : (isCompactPortrait ? 20 : 16))
+
+            if !isRadio {
+                secondaryControls
+                    .padding(.bottom, isCompactLandscape ? 0 : (DataManager.shared.settings.enableBalanceSlider ? 24 : 36))
+            }
+
+            if !isRadio, DataManager.shared.settings.enableBalanceSlider {
+                panBar(scrubWidth: scrubWidth)
+                    .padding(.bottom, isCompactLandscape ? 0 : 36)
             }
         }
     }
